@@ -1,50 +1,62 @@
-# Undervisited Radar — Rank the Next Roblox Breakout
+# Undervisited Radar
 
-[![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/fuhehehe/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/fuhehehe/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![License: MIT](https://img.shields.io/github/license/fuhehehe/undervisited-radar)](https://github.com/fuhehehe/undervisited-radar/blob/main/LICENSE)
+[![Node](https://img.shields.io/badge/node-22.x-brightgreen.svg)](https://nodejs.org/)
+[![make.fun bounty](https://img.shields.io/badge/make.fun-Undervisited_Radar-blue.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-An offline program that reads one snapshot of Roblox game records and ranks
-the new titles under 25,000 visits most likely to pass 100,000 visits within
-the next 30 days, for the make.fun bounty
-[Undervisited Radar: Rank the Next Roblox Breakout](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-($500, top 15 share the prize).
+Rank the Roblox games most likely to pass 100,000 visits in the next 30 days —
+an offline, deterministic Node 22 program (stdlib only) for the
+[Undervisited Radar](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+bounty on make.fun.
 
-## How it works
-
-`main.ts` (Node 22, standard library only, deterministic) reads the snapshot
-from `/input/<id>.in` and writes `{"ranked": [...]}` to `/output/<id>.out`.
-
-Per game it measures:
-
-- **Recent level** — the median of the last five non-zero daily visits, so a
-  one-day spike cannot inflate it.
-- **Real growth** — a Theil-Sen slope on log daily visits, robust to spike
-  days, blended toward the last seven days.
-- **Spike check** — worst actual-vs-trend daily visits; a one-day blowup that
-  the trend does not explain is discounted, while steady exponential growth
-  is not.
-- **Staying power** — the share of visits that became favorites and the
-  average session length.
-- **Age** — no breakout in the practice data was 60 days old or older.
-- **Need** — `(100000 - visits) / recent level`, the multiple of the recent
-  level the next 30 days must deliver.
-
-Then it reads the week itself: total platform drift plus the median
-per-game last-week/first-week ratio. A week where both are weak is a
-no-breakout week, where the empty list scores 1 and any pick scores 0.
-Otherwise the list length follows the kind of week — quiet 3, normal 6,
-viral 10 — because a long list on a quiet week dilutes the score and a short
-list on a viral week leaves correct picks unmade.
-
-## Local check
-
-On the kit's 13 public examples (the brief's example plus 12 practice
-snapshots) the program scores **100/100 dev points**: every example passes
-at bar 0.4, mean checker score 0.749, and the three no-breakout weeks all
-answer with the empty list.
+## Usage
 
 ```sh
-node main.ts <snapshot.in> <answer.out>
-node <kit>/examples/reference/checker/pack/main.ts <snapshot.in> <reference.out> <answer.out>
+node main.ts            # reads /input/<id>.in, writes /output/<id>.out
+node main.ts in.json out.json   # explicit paths (local testing)
 ```
+
+Input is one JSON snapshot, `{"snapshot_date": "...", "games": [...]}`,
+each game carrying `id`, `name`, `creator`, `visits`, `favorites`,
+`avg_session_min`, `days_since_release` and 14 `daily_visits` (oldest first).
+Output is `{"ranked": ["g123", ...]}`, at most 10 ids, all under 25,000 visits.
+
+## How it ranks
+
+Per eligible game, a weighted score of six signals, all fitted on the
+12 public practice snapshots:
+
+- **Growth** — Theil-Sen slope of log daily visits over the *non-zero* days,
+  saturated at 0.15/day. Fitting only non-zero days keeps a launch jump
+  (0 → hundreds) from masquerading as sustained growth.
+- **Level** — log of the recent level `R` (median of the last ≤ 5 non-zero
+  daily visits), capped at 1500. The median makes one spike day unable to
+  set the level.
+- **Quality** — favorites share and average session length (staying power).
+- **Age** — linear to 0 at 60 days; no practice breakout was 60+ days old.
+- **Spike penalty** — the worst day relative to a Theil-Sen trend fitted on
+  log1p of all 14 days; a one-day spike the trend cannot explain is penalised.
+- **Need penalty** — `(100000 − visits) / R`, the days at the recent level
+  needed to reach 100k, log-scaled.
+
+Games 60+ days old, with `R ≥ 2000`, or with no non-zero day are excluded
+outright (none of those broke out in practice).
+
+The week itself is classified from platform drift: total last-half /
+first-half daily visits over all games (`D_all`) and the median per-game
+last/first-half ratio over eligible games. When both are slow
+(`D_all < 1.075` and median ratio `< 0.95`) the week had no breakouts, so
+the program outputs an empty list (worth full points; any pick scores 0).
+Otherwise it outputs 3 picks (quiet week), 6 (normal) or 10 (viral).
+
+## Validation
+
+Against the kit's own checker on all 13 public examples:
+
+- **100/100 dev points, 13/13 pass** (ex1 1.000; p01–p09 0.469–0.794;
+  p10–p12 1.000 empty), mean score **0.737**
+- Two runs byte-identical; ~0.2 s per case (cap 2 s)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
